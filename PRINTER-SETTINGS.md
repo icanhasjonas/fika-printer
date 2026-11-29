@@ -256,6 +256,8 @@ the same way: power-cycle, print one 30m voucher, leave it hanging 20 s, listen.
 
 Results go here, one line per test, with the date.
 
+- 2026-11-29 T1: **no visible DIP switches** under the XP-C300H (Jonas). So the DIP settings are software only (`BF`), and F5 is out.
+
 #### Disabling the Buzzer (persistent EEPROM)
 
 The printer beeps on power-on and after every print job. Methods to shut it up, from easiest to nuclear:
