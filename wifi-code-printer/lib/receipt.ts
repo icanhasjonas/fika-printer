@@ -5,7 +5,7 @@
  * Logo is pre-converted to raster bitmap (see build-logo.ts).
  */
 
-import { CMD, COLS_A, concat, divider, feed, qrCode, rasterBitmap, text, wrapWords } from "./escpos";
+import { CMD, COLS_A, COLS_B, concat, divider, feed, qrCode, rasterBitmap, text, wrapWords } from "./escpos";
 
 export interface ReceiptData {
   ssid: string;
@@ -52,9 +52,12 @@ export function wifiQrPayload(ssid: string, password?: string): string {
   return password ? `WIFI:T:WPA;S:${esc(ssid)};P:${esc(password)};;` : `WIFI:T:nopass;S:${esc(ssid)};;`;
 }
 
-/** A VPN hides the portal's login page, so the code can't be entered. Voucher receipts only. */
-export const VPN_HEADING = "DISCONNECT ANY VPN BEFORE CONNECTING THE FIRST TIME";
-export const VPN_BODY = "You're free to enable your VPN again after you've entered the WiFi code.";
+/**
+ * A VPN hides the portal's login page, so the code can't be entered. Voucher receipts only,
+ * printed as a plain note right under the code. Each line fits one font-B line (64 cols).
+ */
+export const VPN_HEADING = "Disconnect any VPN before connecting the first time.";
+export const VPN_BODY = "Fine to turn your VPN back on after you've entered the code.";
 
 function timestampNow(): string {
   return new Date().toLocaleString("en-GB", {
@@ -93,21 +96,14 @@ function wifiFooter(): Uint8Array[] {
   return [CMD.fontB, text(randomOneLiner() + "\n"), CMD.fontA, feed(2), CMD.fontB, text(timestampNow() + "\n"), CMD.fontA, feed(3), CMD.cutPartial];
 }
 
-/** White-on-black block, every line padded to the same width so it reads as one box. */
-function vpnSection(): Uint8Array[] {
-  const lines = wrapWords(VPN_HEADING, COLS_A - 4);
-  const w = Math.max(...lines.map((l) => l.length)) + 2;
-  const boxed = lines.map((l) => {
-    const left = Math.floor((w - l.length) / 2);
-    return " ".repeat(left) + l + " ".repeat(w - l.length - left);
-  });
+/** Small note under the voucher code: bold first line, blank line, plain second line. */
+function vpnNote(): Uint8Array[] {
   return [
-    divider(),
-    feed(1),
-    CMD.fontA, CMD.boldOn, CMD.invertOn,
-    text(boxed.join("\n") + "\n"),
-    CMD.invertOff, CMD.boldOff,
-    CMD.fontB, text(wrapWords(VPN_BODY, 60).join("\n") + "\n"), CMD.fontA,
+    CMD.fontB,
+    CMD.boldOn, text(wrapWords(VPN_HEADING, COLS_B).join("\n") + "\n"), CMD.boldOff,
+    text("\n"),
+    text(wrapWords(VPN_BODY, COLS_B).join("\n") + "\n"),
+    CMD.fontA,
     feed(1),
   ];
 }
@@ -168,9 +164,6 @@ function randomOneLiner(): string {
 export async function buildReceipt(receipt: ReceiptData): Promise<Uint8Array> {
   const parts: Uint8Array[] = await wifiHeader();
 
-  // === VPN warning, first: a VPN hides the login page ===
-  parts.push(...vpnSection());
-
   // === QR code section ===
   parts.push(...qrSection(wifiQrPayload(receipt.ssid)));
 
@@ -190,6 +183,9 @@ export async function buildReceipt(receipt: ReceiptData): Promise<Uint8Array> {
   parts.push(text(receipt.code + "\n"));
   parts.push(CMD.normalSize, CMD.boldOff);
   parts.push(feed(1));
+
+  // === VPN note, right under the code: a VPN hides the login page ===
+  parts.push(...vpnNote());
 
   // === Duration + validity ===
   parts.push(divider());

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { buildPasswordReceipt, buildReceipt, VPN_BODY, wifiQrPayload } from "../lib/receipt";
+import { buildPasswordReceipt, buildReceipt, VPN_BODY, VPN_HEADING, wifiQrPayload } from "../lib/receipt";
 import { wrapWords } from "../lib/escpos";
 
 const decode = (b: Uint8Array) => new TextDecoder().decode(b);
@@ -26,14 +26,23 @@ describe("wrapWords", () => {
 });
 
 describe("voucher receipt", () => {
-  test("carries the VPN warning before the QR code, and the code", async () => {
+  test("VPN note sits directly under the code, plain (not inverted), before the duration", async () => {
     const out = decode(await buildReceipt({ ssid: "Fika", code: "12345-67890", durationMinutes: 120, devices: 1, validUntil: "19:00" }));
-    expect(out).toContain("DISCONNECT ANY VPN BEFORE CONNECTING THE");
-    expect(out).toContain("FIRST TIME");
-    expect(out.includes("You're free to enable your VPN again after you've entered\nthe WiFi code.")).toBe(true);
-    expect(out.indexOf("DISCONNECT")).toBeLessThan(out.indexOf("Scan to connect"));
-    expect(out).toContain("12345-67890");
+    const code = out.indexOf("12345-67890");
+    const note = out.indexOf(VPN_HEADING);
+    const body = out.indexOf(VPN_BODY);
+    const duration = out.indexOf("2 hours - 1 device");
+    expect(code).toBeGreaterThan(out.indexOf("Scan to connect"));
+    expect(code).toBeLessThan(note);
+    expect(note).toBeLessThan(body);
+    expect(body).toBeLessThan(duration);
+    expect(out.slice(code, duration)).not.toContain("\x1dB\x01"); // GS B 1 = white-on-black
     expect(out).toContain("WIFI:T:nopass;S:Fika;;");
+  });
+
+  test("both note lines fit one font-B line (64 cols), no wrapping", () => {
+    expect(VPN_HEADING.length).toBeLessThanOrEqual(64);
+    expect(VPN_BODY.length).toBeLessThanOrEqual(64);
   });
 });
 

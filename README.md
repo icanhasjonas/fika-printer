@@ -39,7 +39,7 @@ graph LR
 ## Features
 
 - **Daily password WiFi** - a password SSID (at Fika: `🍪`, no login page) gets a new passphrase every morning at 05:00 from a list of legendary lines ("the cake is a lie", "hack the planet"...). The dashboard shows today's password and prints a card with a join QR. See `lib/daily-password.ts`
-- **VPN warning on voucher receipts** - a VPN hides the login page, so receipts say to disconnect it before connecting
+- **VPN note on voucher receipts** - a VPN hides the login page, so a small note right under the code says to disconnect it before connecting
 - **No-beep keeper** - the printer forgets its no-beep setting, so the add-on re-sends it when the printer reconnects and daily at 05:00 (`lib/beep-guard.ts`)
 - **Auto-expire at closing time** - voucher notes stamped with closing time metadata, reaper terminates guest sessions after hours
 - **RADIUS user management** - long-term WiFi accounts (monthly/yearly) with expiration, managed via web UI at `/users`
@@ -67,6 +67,12 @@ graph LR
   │                                        │
   │     Enter this code when prompted      │
   │         83291-47502                    │
+  │                                        │
+  │  Disconnect any VPN before connecting  │
+  │  the first time.                       │
+  │                                        │
+  │  Fine to turn your VPN back on after   │
+  │  you've entered the code.              │
   │  ────────────────────────────────────  │
   │     2 hours - 1 device                 │
   │     Must be activated before 19:00     │
