@@ -204,6 +204,58 @@ Pattern frequencies (from Epson APG):
 | `0x39` | 1320 Hz | triple 200ms |
 | `0x3A` | 2490 Hz | triple 200ms |
 
+#### Kill-the-beep research, 2026-11-29 (READ THIS FIRST)
+
+**The symptom:** after a print, the printer beeps/warns if the receipt is not taken. Our receipt
+bytes contain no beep command (no `ESC B`, `ESC C`, `ESC ( A`; checked 2026-11-29), so the
+printer generates it.
+
+**Already sent since add-on 0.6.0, still beeps after a power cycle:**
+
+| Setting | Bytes |
+|---|---|
+| Peel mode off | `1F 1B 1F BC 13 14 00` |
+| Cutter alarm off | `1F 1B 1F E0 13 14 00 04 02 03` |
+| Print beep off | `1F 1B 1F E0 13 14 00 05 05 01` |
+| Take-paper alarm off | `1F 1B 1F A0 00 00 05 00 05` (PR #116 decodes A0 as `A0 n t1(2) t2(2)`: sound+light alarm, t1 = take-paper timeout, t2 = alarm timeout, big-endian seconds) |
+
+**New candidates, not yet sent:**
+
+| # | Command | What | Source / confidence | Risk |
+|---|---|---|---|---|
+| F3 | `1F 1B 1F BF n` | Software DIP byte, **bit 1 = beeper** (0 off). On an XP-Q80K, `0x28` = off, `0x2A` = on, power-cycle to apply; it killed the "beep until the ticket is taken" alarm | [escpos-printer-db PR #115](https://github.com/receipt-print-hq/escpos-printer-db/pull/115) (merged 2026-10-19, confirmed on hardware) + [PR #116](https://github.com/receipt-print-hq/escpos-printer-db/pull/116) (bit map, read from Xprinter Test V3.6C). XP-Q80K, not XP-C300H | **Writes ALL DIP bits at once.** Need the current value first (self-test page) |
+| F4 | `1F 1B 1F E2 13 14 m t` | "Alarm if paper not taken within t s" (m 0/1 off/on, t 1-255, default 10). Needs `BC` on to work | [Xinye command list](http://xinyeprinter.com.cn/xprinter/help/zhilingji.html), via a search summary only. The page did not load directly: **unverified** | Low, one setting |
+| F5 | Physical DIP SW-2 | Beeper switch under the printer (ON = beeps) | [Storyous](https://help.storyous.com/hc/en-gb/articles/32348215779729-Setting-the-printer-beep-sound); the Chinese Xprinter tool has DIP -> buzzer NO ([paidui](https://help-jsh.paidui.com/cd57/d68b/56dc)). XP-C300H not named | None |
+| F6 | `1F 1B 1F 67 00` | Print the self-test page remotely (shows DIP settings) | PR #116, confirmed on XP-Q80K | None (paper) |
+
+**BF bit layout (PR #116, from the tool's "P80 DIP Settings"; only bit 1 hardware-confirmed; tool default 0x2A):**
+
+```
+bit 0  cutter           0 = enabled, 1 = disabled
+bit 1  beeper           0 = off, 1 = on
+bit 2  print density    0 = set (1-8), 1 = default
+bit 3  Chinese mode     0 = on, 1 = off
+bit 4  chars per line   0 = 48/64, 1 = 42/56 (font A/B)   <- our layout needs 0
+bit 5  cut with drawer  0 = no, 1 = yes
+bits 6-7 serial baud rate
+```
+
+A wrong BF byte can disable the cutter or switch to 42 columns, which breaks the receipt layout.
+Build it from the self-test page's current DIP values with only bit 1 cleared.
+
+**Test plan (one at a time, only when Jonas is at the printer and says go).** Every test ends
+the same way: power-cycle, print one 30m voucher, leave it hanging 20 s, listen. Keep paper loaded
+(the Chinese tool notes settings fail without paper).
+
+1. T1: look under the printer for a DIP switch block. Photo.
+2. T2: self-test page (`67 00`, or hold FEED at power-on and release after 3-5 s; **never ~20 s =
+   factory reset**). Photo the DIP section.
+3. T3: send `1F 1B 1F E2 13 14 00 0A`.
+4. T4: send `1F 1B 1F BF <current DIP with bit 1 cleared>`.
+5. T5: Windows XPrinter tool over USB, DIP dialog.
+
+Results go here, one line per test, with the date.
+
 #### Disabling the Buzzer (persistent EEPROM)
 
 The printer beeps on power-on and after every print job. Methods to shut it up, from easiest to nuclear:
