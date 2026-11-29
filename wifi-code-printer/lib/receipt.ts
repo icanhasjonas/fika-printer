@@ -209,7 +209,7 @@ export async function buildPasswordReceipt(card: PasswordCardData): Promise<Uint
   parts.push(divider(), feed(1));
   parts.push(CMD.fontB, text("Network\n"), CMD.fontA, feed(1));
   const cookie = await loadBitmap("cookie.bin");
-  if (cookie) parts.push(rasterBitmap(cookie.widthBytes, cookie.height, cookie.data));
+  if (cookie) parts.push(rasterBitmap(cookie.widthBytes, cookie.height, cookie.data), feed(1)); // one line of air under the cookie
   parts.push(CMD.fontB, text(cookie ? "(the cookie emoji)\n" : "the cookie emoji\n"), CMD.fontA, feed(1));
 
   // === Password: one line, never wrapped (a wrapped line hides where the spaces are) ===
