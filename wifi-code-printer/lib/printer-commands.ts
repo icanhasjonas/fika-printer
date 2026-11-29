@@ -72,15 +72,51 @@ function writeSettingCmd(a: number, value: number): Uint8Array {
 }
 
 // Storyous "Version 4: completely silent" (peel off, cutter alarm off, idle off) + print beep off.
-// The printer beeps/flashes once when it accepts these, and applies them fully after a power cycle.
-// lib/beep-guard.ts re-sends this when the printer comes back online and once a day at 05:00.
+//
+// SEND THESE ONE AT A TIME. The printer beeps and saves after each setting, and drops what arrives
+// while it is saving. Sent as one burst (0.6.0-0.6.1), only the first two stuck and the take-paper
+// alarm (A0, third) never did; sent alone, it sticks at once (2026-11-29, PRINTER-SETTINGS.md T3).
+// The setting that matters most goes first. lib/beep-guard.ts re-sends the set on reconnect + 05:00.
+export const NO_BEEP_SEQUENCE = ["idle_alarm_off", "cutter_alarm_off", "peel_off", "beep_print_off"] as const;
+export const SETTING_GAP_MS = 2000;
+
 COMMANDS.buzzer_off = {
-  label: "All beeps OFF (vendor)",
-  data: cat(COMMANDS.peel_off.data, COMMANDS.cutter_alarm_off.data, COMMANDS.idle_alarm_off.data, COMMANDS.beep_print_off.data),
+  label: "All beeps OFF (vendor, one setting at a time)",
+  data: cat(...NO_BEEP_SEQUENCE.map((c) => COMMANDS[c].data)), // bytes for display only; sent as a sequence
 };
 
 export const NO_BEEP_COMMAND = "buzzer_off";
 export const commandBytes = (cmd: string): Uint8Array | undefined => COMMANDS[cmd]?.data;
+
+/** Commands that are a sequence of settings: each goes out on its own connection, SETTING_GAP_MS apart. */
+const SEQUENCES: Record<string, readonly string[]> = { buzzer_off: NO_BEEP_SEQUENCE };
+
+type SendFn = (host: string, port: number, data: Uint8Array) => Promise<void>;
+
+/** Send settings one per connection with a pause between, stopping at the first failure. */
+export async function sendPrinterSequence(
+  config: PrinterConfig,
+  cmds: readonly string[],
+  opts: { gapMs?: number; send?: SendFn; sleep?: (ms: number) => Promise<unknown> } = {},
+): Promise<{ ok: boolean; bytes: number; label: string; error?: string }> {
+  const { gapMs = SETTING_GAP_MS, send = sendTCP, sleep = Bun.sleep } = opts;
+  let bytes = 0;
+  for (const [i, cmd] of cmds.entries()) {
+    const command = COMMANDS[cmd];
+    if (!command) return { ok: false, bytes, label: cmd, error: `Unknown command: ${cmd}` };
+    if (i > 0) await sleep(gapMs);
+    try {
+      await send(config.host, config.tcpPort, command.data);
+      bytes += command.data.length;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      console.error(`[diag] Failed ${cmd}: ${msg}`);
+      return { ok: false, bytes, label: cmd, error: msg };
+    }
+  }
+  console.log(`[diag] Sent ${cmds.join(", ")} one at a time (${bytes} bytes)`);
+  return { ok: true, bytes, label: cmds.join(" + ") };
+}
 
 COMMANDS.buzzer_on = {
   label: "Beeps ON (cutter alarm)",
@@ -103,6 +139,7 @@ COMMANDS.epson_buzzer_off = {
 export async function sendPrinterCommand(config: PrinterConfig, cmd: string): Promise<{ ok: boolean; bytes: number; label: string; error?: string }> {
   const command = COMMANDS[cmd];
   if (!command) return { ok: false, bytes: 0, label: cmd, error: `Unknown command: ${cmd}` };
+  if (SEQUENCES[cmd]) return sendPrinterSequence(config, SEQUENCES[cmd]);
 
   try {
     await sendTCP(config.host, config.tcpPort, command.data);

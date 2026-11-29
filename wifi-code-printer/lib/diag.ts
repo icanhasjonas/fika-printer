@@ -70,7 +70,7 @@ export function renderDiagPage(printerHost: string): string {
 
 <div class="section">
   <h2>Buzzer</h2>
-  <p style="font-size:0.8em;opacity:0.7;margin:0 0 10px">The printer beeps once when it takes a setting. Turn it off and on again for the change to stick. The add-on re-sends "All Beeps OFF" by itself whenever the printer reconnects, and daily at 05:00.</p>
+  <p style="font-size:0.8em;opacity:0.7;margin:0 0 10px">The printer beeps once for each setting it takes, so "All Beeps OFF" beeps four times, 2 s apart (it sends one setting at a time; in one burst the printer drops some). The add-on re-sends it by itself whenever the printer reconnects, and daily at 05:00.</p>
   <div class="row">
     <button class="btn green" onclick="sendCmd('buzzer_off')">All Beeps OFF</button>
     <button class="btn red" onclick="sendCmd('buzzer_on')">Beeps ON</button>

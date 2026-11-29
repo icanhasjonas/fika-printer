@@ -266,6 +266,9 @@ Results go here, one line per test, with the date.
   - The printed DIP legend (state is not printed, only the meaning): SW-1 cutter (ON = no cutter), SW-2 beeper (ON = yes), **SW-3 paper width 58mm (ON = yes)**, SW-4 two-byte char (ON = no), SW-5 chars/line (ON = 42), SW-6 cutter with cash drawer (ON = yes), SW-7/8 baud (OFF/OFF = 19200). **SW-3 is paper width here, not "print density" as PR #116 has it.**
   - If SW-n = bit n-1 and ON = 1: current byte = `0x02` (or `0x22` if drawer-kick is on), and **beeper off = `BF 00`**: cutter on, 80mm, Chinese on, 48 cols, no drawer kick, 19200.
   - Suspected bug in our sender: `buzzer_off` writes all four settings in one burst. The printer beeps and writes flash for each, so the later ones (A0 is third) may be dropped. Test A0 alone.
+- 2026-11-29 T3: sent `1F 1B 1F A0 00 00 05 00 05` alone over TCP 9100, waited 4 s, printed a one-line test strip with a cut (no beep command in it). No power cycle. **Result: NO BEEP (Jonas). Fixed, live, no power cycle needed.**
+  - **Root cause:** the bytes were right all along. The add-on sent all four settings in one TCP write, and the printer dropped A0 (third in the burst) while it was saving the earlier ones. Sent alone, it sticks at once.
+  - **Fix (add-on 0.6.2):** the no-beep set goes out one setting per connection, 2 s apart, A0 first. T4 (`BF 00`) was not needed and was not sent.
 
 #### Disabling the Buzzer (persistent EEPROM)
 
