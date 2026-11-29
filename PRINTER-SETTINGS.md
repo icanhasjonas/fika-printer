@@ -268,7 +268,8 @@ Results go here, one line per test, with the date.
   - Suspected bug in our sender: `buzzer_off` writes all four settings in one burst. The printer beeps and writes flash for each, so the later ones (A0 is third) may be dropped. Test A0 alone.
 - 2026-11-29 T3: sent `1F 1B 1F A0 00 00 05 00 05` alone over TCP 9100, waited 4 s, printed a one-line test strip with a cut (no beep command in it). No power cycle. **Result: NO BEEP (Jonas). Fixed, live, no power cycle needed.**
   - **Root cause:** the bytes were right all along. The add-on sent all four settings in one TCP write, and the printer dropped A0 (third in the burst) while it was saving the earlier ones. Sent alone, it sticks at once.
-  - **Fix (add-on 0.6.2):** the no-beep set goes out one setting per connection, 2 s apart, A0 first. T4 (`BF 00`) was not needed and was not sent.
+  - **Fix (add-on 0.6.2, deployed 2026-11-29):** the no-beep set goes out one setting per connection, 2 s apart, A0 first. Log on start: `Sent idle_alarm_off, cutter_alarm_off, peel_off, beep_print_off one at a time (36 bytes)`.
+- 2026-11-29 T4 (next, Jonas asked to fully disable the beeper): send `1F 1B 1F BF 00`, power-cycle, self-test. Expect `Beeper: No`, `Cutter: Yes`, `48/64`, `72mm`. If any of the last three changed, the SW-n = bit n-1 mapping is wrong: fix with a corrected `BF` over TCP (all of these stay reachable over the network).
 
 #### Disabling the Buzzer (persistent EEPROM)
 
