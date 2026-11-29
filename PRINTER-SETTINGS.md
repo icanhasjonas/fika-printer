@@ -270,6 +270,8 @@ Results go here, one line per test, with the date.
   - **Root cause:** the bytes were right all along. The add-on sent all four settings in one TCP write, and the printer dropped A0 (third in the burst) while it was saving the earlier ones. Sent alone, it sticks at once.
   - **Fix (add-on 0.6.2, deployed 2026-11-29):** the no-beep set goes out one setting per connection, 2 s apart, A0 first. Log on start: `Sent idle_alarm_off, cutter_alarm_off, peel_off, beep_print_off one at a time (36 bytes)`.
 - 2026-11-29 T4 (next, Jonas asked to fully disable the beeper): send `1F 1B 1F BF 00`, power-cycle, self-test. Expect `Beeper: No`, `Cutter: Yes`, `48/64`, `72mm`. If any of the last three changed, the SW-n = bit n-1 mapping is wrong: fix with a corrected `BF` over TCP (all of these stay reachable over the network).
+  - **Result: no effect.** Sent `BF 00` alone over TCP, Jonas power-cycled, self-test: **`Beeper: Yes`**, and nothing else changed either (Cutter Yes, 48/64, 72mm, Chinese Yes, density 5). So firmware 7.037PR1C ignores `BF` over TCP (or wants another form). The XP-Q80K result (PR #115) does not carry over.
+  - Also from this page: **`Cutter idle Alarm: No` survived the power cycle.** The T3 fix is persistent.
 
 #### Disabling the Buzzer (persistent EEPROM)
 
