@@ -257,6 +257,15 @@ the same way: power-cycle, print one 30m voucher, leave it hanging 20 s, listen.
 Results go here, one line per test, with the date.
 
 - 2026-11-29 T1: **no visible DIP switches** under the XP-C300H (Jonas). So the DIP settings are software only (`BF`), and F5 is out.
+- 2026-11-29 T2: `1F 1B 1F 67 00` **does print the self-test page remotely on the XP-C300H** (it is now our oracle: send a setting, print the self-test, read it back). Read from the page:
+  - Firmware `7.037PR1C`, modify date 2025/11/17, Wireless model LPT230-2M (2.4G)
+  - `Cutter: Yes`, **`Beeper: Yes`**
+  - `Cutter peel mode: No`, `Cutter with Alarm: No` (our BC + E0 04 02 03 did stick)
+  - **`Cutter idle Alarm: Yes`** <- the "beep until the paper is taken" alarm. Our `A0 00 00 05 00 05` has been sent since 0.6.0 and did NOT stick.
+  - `Char line FontA/B: 48/64`, `Printing width: 72mm`, `Chinese character: Yes`, density 5, serial 19200
+  - The printed DIP legend (state is not printed, only the meaning): SW-1 cutter (ON = no cutter), SW-2 beeper (ON = yes), **SW-3 paper width 58mm (ON = yes)**, SW-4 two-byte char (ON = no), SW-5 chars/line (ON = 42), SW-6 cutter with cash drawer (ON = yes), SW-7/8 baud (OFF/OFF = 19200). **SW-3 is paper width here, not "print density" as PR #116 has it.**
+  - If SW-n = bit n-1 and ON = 1: current byte = `0x02` (or `0x22` if drawer-kick is on), and **beeper off = `BF 00`**: cutter on, 80mm, Chinese on, 48 cols, no drawer kick, 19200.
+  - Suspected bug in our sender: `buzzer_off` writes all four settings in one burst. The printer beeps and writes flash for each, so the later ones (A0 is third) may be dropped. Test A0 alone.
 
 #### Disabling the Buzzer (persistent EEPROM)
 
