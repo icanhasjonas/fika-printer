@@ -4,7 +4,7 @@
  * Calculates closing times and formats voucher note metadata.
  */
 
-import { format, parse, setHours, setMinutes, setSeconds, setMilliseconds, isAfter } from "date-fns";
+import { format, parse, setHours, setMinutes, setSeconds, setMilliseconds, isAfter, subDays, addDays } from "date-fns";
 import { TZDate } from "@date-fns/tz";
 
 export interface HoursConfig {
@@ -63,6 +63,31 @@ export function parseClosingNote(note: string, timezone?: string): Date | null {
 
   const d = new Date(match[1]);
   return isNaN(d.getTime()) ? null : d;
+}
+
+// ============================================================
+// Daily slots ("every day at 05:00, site-local"), for the password rotation and the no-beep resend
+// ============================================================
+
+function slotOn(local: Date, time: string): Date {
+  const [h, m] = time.split(":").map(Number);
+  return setMilliseconds(setSeconds(setMinutes(setHours(local, h), m), 0), 0);
+}
+
+/** The most recent daily slot at or before `now`. Plain Date (UTC ISO), not a TZDate. */
+export function lastSlot(now: Date, time: string, timezone: string): Date {
+  const today = slotOn(new TZDate(now, timezone), time);
+  return new Date((today.getTime() <= now.getTime() ? today : subDays(today, 1)).getTime());
+}
+
+export function nextSlot(now: Date, time: string, timezone: string): Date {
+  return new Date(addDays(new TZDate(lastSlot(now, time, timezone), timezone), 1).getTime());
+}
+
+/** True when `lastDoneAt` predates the latest slot and `now` is still within `windowMs` of that slot. */
+export function isDailySlotDue(now: Date, lastDoneAt: Date, time: string, timezone: string, windowMs: number): boolean {
+  const slot = lastSlot(now, time, timezone);
+  return lastDoneAt.getTime() < slot.getTime() && now.getTime() - slot.getTime() < windowMs;
 }
 
 /**

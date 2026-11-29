@@ -7,15 +7,17 @@
  */
 
 import { print, getStatus, type PrinterConfig } from "./lib/printer";
-import { createVoucher, createRadiusAccount, deleteRadiusAccount, type UnifiConfig } from "./lib/unifi";
-import { buildReceipt, buildTestReceipt, buildMessageReceipt } from "./lib/receipt";
+import { createVoucher, createRadiusAccount, deleteRadiusAccount, getWlanByName, setWlanPassphrase, type UnifiConfig } from "./lib/unifi";
+import { buildReceipt, buildTestReceipt, buildMessageReceipt, buildPasswordReceipt } from "./lib/receipt";
+import { DailyPassword, loadState, saveState } from "./lib/daily-password";
 import { Bridge, type PrintJob } from "./lib/bridge";
 import { renderDashboard } from "./lib/dashboard";
 import { getClosingTime, formatClosingNote, formatClosingDisplay, type HoursConfig } from "./lib/hours";
 import { Reaper } from "./lib/reaper";
 import { startPrinterKeepalive } from "./lib/keepalive";
 import { renderDiagPage } from "./lib/diag";
-import { sendPrinterCommand } from "./lib/printer-commands";
+import { sendPrinterCommand, NO_BEEP_COMMAND } from "./lib/printer-commands";
+import { BeepGuard } from "./lib/beep-guard";
 import { renderMessagePage } from "./lib/message-page";
 import { renderUsersPage } from "./lib/users-page";
 import { listManagedUsers, addManagedUser, removeManagedUser, renewManagedUser, getExpiredUsers } from "./lib/user-store";
@@ -81,6 +83,11 @@ function loadConfig() {
     reaperIntervalMinutes: getNum("reaper_interval_minutes", "REAPER_INTERVAL_MINUTES", 5),
     reaperGraceMinutes: getNum("reaper_grace_minutes", "REAPER_GRACE_MINUTES", 5),
     printerKeepaliveSeconds: getNum("printer_keepalive_seconds", "PRINTER_KEEPALIVE_SECONDS", 30),
+    // Password SSID that gets a new passphrase every day ("" = off). At Fika: 🍪.
+    dailyPasswordSsid: get("daily_password_ssid", "DAILY_PASSWORD_SSID"),
+    dailyPasswordTime: get("daily_password_time", "DAILY_PASSWORD_TIME") || "05:00",
+    // Re-send the printer's no-beep settings (on reconnect + daily 05:00). Default on.
+    printerNoBeep: String(get("printer_no_beep", "PRINTER_NO_BEEP")) !== "false",
     port: getNum("", "PORT", 3000),
   };
 }
@@ -219,6 +226,34 @@ if (config.bridge.url && config.bridge.secret) {
   console.log("[bridge] No bridge URL configured, running in local-only mode");
 }
 
+// --- Daily password (🍪) ---
+
+let dailyPassword: DailyPassword | null = null;
+
+if (config.dailyPasswordSsid && (DRY_RUN || (config.unifi.host && config.unifi.apiKey))) {
+  // Dry run: an in-memory controller, so the dashboard can be exercised without UniFi.
+  const fake = { id: "dry-run", name: config.dailyPasswordSsid, passphrase: "hello world" };
+  dailyPassword = new DailyPassword(
+    { ssid: config.dailyPasswordSsid, time: config.dailyPasswordTime, timezone: config.timezone },
+    DRY_RUN
+      ? {
+          getWlan: async () => ({ ...fake }),
+          setPassphrase: async (_id, p) => void (fake.passphrase = p),
+          load: () => null,
+          save: () => {},
+        }
+      : {
+          getWlan: (name) => getWlanByName(config.unifi, name),
+          setPassphrase: (id, p) => setWlanPassphrase(config.unifi, id, p),
+          load: loadState,
+          save: saveState,
+        },
+  );
+  dailyPassword.start();
+} else {
+  console.log("[daily-password] Off (daily_password_ssid not set)");
+}
+
 // --- HTTP API ---
 
 const server = Bun.serve({
@@ -304,6 +339,8 @@ const server = Bun.serve({
           configured: !!bridge,
           connected: bridge?.connected ?? false,
         },
+        daily_password: dailyPassword?.health() ?? null,
+        no_beep: beepGuard?.health() ?? null,
         config: {
           ssid: config.ssid,
           printer_host: config.printer.host,
@@ -317,9 +354,45 @@ const server = Bun.serve({
       return json({ ok: true, uptime: process.uptime() });
     }
 
+    // /wifi-password - today's password on the password SSID (🍪)
+    if (url.pathname.startsWith("/wifi-password")) {
+      if (!dailyPassword) return json({ enabled: false }, 404);
+
+      if (url.pathname === "/wifi-password" && method === "GET") {
+        return json({ enabled: true, ...(await dailyPassword.view()) });
+      }
+
+      if (url.pathname === "/wifi-password/rotate" && method === "POST") {
+        try {
+          await dailyPassword.rotate("dashboard");
+          return json({ ok: true, ...(await dailyPassword.view(0)) });
+        } catch (err) {
+          return json({ ok: false, error: err instanceof Error ? err.message : String(err) }, 500);
+        }
+      }
+
+      if (url.pathname === "/wifi-password/print" && method === "POST") {
+        const v = await dailyPassword.view();
+        if (!v.password) return json({ ok: false, error: v.error ?? "no password known yet" }, 503);
+        try {
+          const data = await buildPasswordReceipt({ ssid: v.ssid, password: v.password, validUntil: v.next_rotation_display, changesAt: config.dailyPasswordTime });
+          if (DRY_RUN) {
+            console.log(`[dry-run] PASSWORD CARD for ${v.ssid} (${data.length} bytes, not printed)`);
+            return json({ ok: true, method: "dry-run" });
+          }
+          const { method: printMethod } = await print(config.printer, data);
+          return json({ ok: true, method: printMethod });
+        } catch (err) {
+          return json({ ok: false, error: String(err) }, 500);
+        }
+      }
+
+      return json({ error: "not found" }, 404);
+    }
+
     // GET / - Web UI dashboard
     if (url.pathname === "/" && method === "GET") {
-      return new Response(renderDashboard(config.ssid, config.closingTime), {
+      return new Response(renderDashboard(config.ssid, config.closingTime, !!dailyPassword), {
         headers: { "Content-Type": "text/html; charset=utf-8" },
       });
     }
@@ -481,21 +554,30 @@ if (!DRY_RUN && config.unifi.host && config.unifi.apiKey) {
   console.log("[reaper] Disabled (dry-run or no UniFi config)");
 }
 
+// --- Printer no-beep (it forgets the setting; see lib/beep-guard.ts) ---
+
+const beepGuard: BeepGuard | null =
+  !DRY_RUN && config.printerNoBeep
+    ? new BeepGuard({ send: () => sendPrinterCommand(config.printer, NO_BEEP_COMMAND), timezone: config.timezone })
+    : null;
+beepGuard?.start();
+
 // --- Printer keep-alive (printer ignores broadcast ARP; see lib/keepalive.ts) ---
 
 if (!DRY_RUN && config.printerKeepaliveSeconds > 0) {
-  startPrinterKeepalive(() => getStatus(config.printer), config.printerKeepaliveSeconds * 1000);
-  console.log(`[keepalive] Checking printer every ${config.printerKeepaliveSeconds}s`);
+  startPrinterKeepalive(() => getStatus(config.printer), config.printerKeepaliveSeconds * 1000, undefined, () => void beepGuard?.onPrinterOnline());
+  console.log(`[keepalive] Checking printer every ${config.printerKeepaliveSeconds}s${beepGuard ? ", no-beep re-sent on reconnect + daily 05:00" : ""}`);
 }
 
 console.log(`
 ┏━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓
-┃  WiFi Code Printer v0.3.0                      ┃
+┃  WiFi Code Printer v0.6.0                      ┃
 ┃  http://localhost:${String(server.port).padEnd(5)}                      ┃
 ┃  ${DRY_RUN ? "** DRY RUN MODE - no printer/UniFi **  " : `Closing: ${config.closingTime} (${config.timezone})       `}┃
 ┃  GET  /       - Web UI (generate codes!)       ┃
 ┃  POST /print  - Generate voucher + print       ┃
 ┃  POST /test   - Print test receipt             ┃
+┃  GET  /wifi-password - today's SSID password   ┃
 ┃  GET  /users   - WiFi user management           ┃
 ┃  GET  /message - Custom message printer        ┃
 ┃  GET  /diag   - Printer diagnostics             ┃

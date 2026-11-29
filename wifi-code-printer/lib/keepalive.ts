@@ -17,6 +17,8 @@ export function startPrinterKeepalive(
   check: () => Promise<{ online: boolean }>,
   intervalMs: number,
   log: (msg: string) => void = (m) => console.log(m),
+  /** Called on every transition to ONLINE, including the first check (e.g. re-send the no-beep setting). */
+  onOnline?: () => void,
 ): KeepaliveHandle {
   let last: boolean | null = null;
 
@@ -31,6 +33,7 @@ export function startPrinterKeepalive(
     if (online !== last) {
       log(online ? "[keepalive] printer ONLINE" : `[keepalive] printer OFFLINE${detail ? `: ${detail}` : ""}`);
       last = online;
+      if (online) onOnline?.();
     }
     return online;
   }

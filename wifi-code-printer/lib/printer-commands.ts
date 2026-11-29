@@ -31,14 +31,17 @@ const COMMANDS: Record<string, { label: string; data: Uint8Array }> = {
     label: "Print beep OFF",
     data: Uint8Array.from([...VENDOR_PREFIX, 0xe0, 0x13, 0x14, 0x00, 0x05, 0x05, 0x01]),
   },
+  // "Cutter idle mode": beeps until the receipt is torn off. Bytes from the Storyous Xprinter guide
+  // (help.storyous.com "Setting the printer beep sound", read 2026-11-29). Until 0.6.0 this sent four
+  // guessed E0 commands instead, which is likely why the beep kept coming back.
   idle_alarm_off: {
-    label: "Idle alarm OFF (vendor guesses)",
-    data: cat(
-      Uint8Array.from([...VENDOR_PREFIX, 0xe0, 0x13, 0x14, 0x00, 0x06, 0x02, 0x03]),
-      Uint8Array.from([...VENDOR_PREFIX, 0xe0, 0x13, 0x14, 0x00, 0x06, 0x05, 0x01]),
-      Uint8Array.from([...VENDOR_PREFIX, 0xe0, 0x13, 0x14, 0x00, 0x03, 0x02, 0x03]),
-      Uint8Array.from([...VENDOR_PREFIX, 0xe0, 0x13, 0x14, 0x00, 0x07, 0x02, 0x03]),
-    ),
+    label: "Idle alarm OFF (beep until torn off)",
+    data: Uint8Array.from([...VENDOR_PREFIX, 0xa0, 0x00, 0x00, 0x05, 0x00, 0x05]),
+  },
+  // "Cutter peel mode": holds the next print until the receipt is torn off. Same source.
+  peel_off: {
+    label: "Peel mode OFF",
+    data: Uint8Array.from([...VENDOR_PREFIX, 0xbc, 0x13, 0x14, 0x00]),
   },
 
   // Print width
@@ -68,10 +71,16 @@ function writeSettingCmd(a: number, value: number): Uint8Array {
   return Uint8Array.from([GS, 0x28, 0x45, 0x04, 0x00, 0x05, a, value & 0xff, (value >> 8) & 0xff]);
 }
 
+// Storyous "Version 4: completely silent" (peel off, cutter alarm off, idle off) + print beep off.
+// The printer beeps/flashes once when it accepts these, and applies them fully after a power cycle.
+// lib/beep-guard.ts re-sends this when the printer comes back online and once a day at 05:00.
 COMMANDS.buzzer_off = {
   label: "All beeps OFF (vendor)",
-  data: cat(COMMANDS.cutter_alarm_off.data, COMMANDS.beep_print_off.data, COMMANDS.idle_alarm_off.data),
+  data: cat(COMMANDS.peel_off.data, COMMANDS.cutter_alarm_off.data, COMMANDS.idle_alarm_off.data, COMMANDS.beep_print_off.data),
 };
+
+export const NO_BEEP_COMMAND = "buzzer_off";
+export const commandBytes = (cmd: string): Uint8Array | undefined => COMMANDS[cmd]?.data;
 
 COMMANDS.buzzer_on = {
   label: "Beeps ON (cutter alarm)",

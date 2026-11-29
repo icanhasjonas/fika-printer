@@ -6,7 +6,7 @@
  * Designed for Lisa to use on demand from her phone/tablet.
  */
 
-export function renderDashboard(ssid: string, closingTime?: string): string {
+export function renderDashboard(ssid: string, closingTime?: string, dailyPassword = false): string {
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -252,6 +252,73 @@ export function renderDashboard(ssid: string, closingTime?: string): string {
   .status-dot.ok { background: var(--green); }
   .status-dot.err { background: var(--red); }
   .status-dot.unknown { background: var(--orange); }
+  /* Password network (🍪): today's password, for guests who can't use the login page */
+  .pw-card {
+    max-width: 500px;
+    margin: 20px auto;
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 16px;
+  }
+  .pw-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 12px;
+    margin-bottom: 10px;
+  }
+  .pw-head h2 {
+    font-size: 0.75em;
+    color: var(--dim);
+    text-transform: uppercase;
+    letter-spacing: 0.15em;
+    font-weight: normal;
+  }
+  .pw-next { font-size: 0.75em; color: var(--dim); white-space: nowrap; }
+  .pw-value {
+    font-size: 1.5em;
+    font-weight: bold;
+    color: var(--green);
+    word-spacing: 0.3em;   /* the spaces are part of the password: make them visible */
+    line-height: 1.3;
+    margin-bottom: 6px;
+    min-height: 1.3em;
+  }
+  .pw-value.stale { color: var(--orange); }
+  .pw-hint { font-size: 0.75em; color: var(--dim); margin-bottom: 14px; line-height: 1.5; }
+  .pw-msg { font-size: 0.75em; margin-bottom: 12px; line-height: 1.5; }
+  .pw-msg.warn { color: var(--orange); }
+  .pw-msg.ok { color: var(--green); }
+  .pw-msg.err { color: var(--red); }
+  .pw-actions { display: flex; gap: 10px; align-items: center; }
+  .pw-print {
+    flex: 1;
+    background: none;
+    border: 2px solid var(--accent);
+    border-radius: 8px;
+    color: var(--accent);
+    font-family: var(--font);
+    font-size: 0.85em;
+    font-weight: bold;
+    padding: 10px;
+    cursor: pointer;
+  }
+  .pw-print:hover { background: #1a2332; }
+  .pw-print:active { transform: scale(0.98); }
+  .pw-rotate {
+    background: none;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    color: var(--dim);
+    font-family: var(--font);
+    font-size: 0.75em;
+    padding: 11px 12px;
+    cursor: pointer;
+  }
+  .pw-rotate:hover { color: var(--text); border-color: var(--dim); }
+  .pw-print:disabled, .pw-rotate:disabled { opacity: 0.5; cursor: default; }
+  .pw-print:focus-visible, .pw-rotate:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
   @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.4; } }
   .loading .code { animation: pulse 1s infinite; color: var(--accent); }
@@ -321,6 +388,20 @@ export function renderDashboard(ssid: string, closingTime?: string): string {
 </div>
 
 <div class="result" id="result"></div>
+${dailyPassword ? `
+<section class="pw-card" id="pwCard" aria-labelledby="pwTitle">
+  <div class="pw-head">
+    <h2 id="pwTitle">Password WiFi</h2>
+    <span class="pw-next" id="pwNext"></span>
+  </div>
+  <div class="pw-value" id="pwValue" aria-live="polite">...</div>
+  <div class="pw-hint" id="pwHint">For guests who can't use the login page (work laptops, VPN). All lowercase, with the spaces.</div>
+  <div class="pw-msg" id="pwMsg" hidden></div>
+  <div class="pw-actions">
+    <button class="pw-print" id="pwPrint" onclick="printPassword()">Print password card</button>
+    <button class="pw-rotate" id="pwRotate" onclick="rotatePassword()">New password</button>
+  </div>
+</section>` : ""}
 
 <div class="history" id="historySection" style="display:none">
   <h3>Recent codes</h3>
@@ -453,6 +534,76 @@ async function checkStatus() {
 
 checkStatus();
 setInterval(checkStatus, 30000);
+
+// --- Password WiFi card ---
+let pwSsid = '';
+
+function pwShowMsg(kind, text) {
+  const m = document.getElementById('pwMsg');
+  if (!m) return;
+  m.hidden = !text;
+  m.className = 'pw-msg ' + kind;
+  m.textContent = text || '';
+}
+
+function pwRender(d) {
+  pwSsid = d.ssid;
+  document.getElementById('pwTitle').textContent = d.ssid + ' password WiFi';
+  const v = document.getElementById('pwValue');
+  v.textContent = d.password || 'unknown';
+  v.className = 'pw-value' + (d.verified ? '' : ' stale');
+  document.getElementById('pwNext').textContent = 'changes ' + d.next_rotation_display;
+  if (!d.verified) pwShowMsg('warn', "Can't reach UniFi right now. This is the last known password." + (d.error ? ' (' + d.error + ')' : ''));
+  else if (d.last_error) pwShowMsg('warn', 'Last password change failed: ' + d.last_error + '. The password above is still the live one.');
+  else pwShowMsg('', '');
+}
+
+async function loadPassword() {
+  if (!document.getElementById('pwCard')) return;
+  try {
+    const r = await fetch('/wifi-password');
+    pwRender(await r.json());
+  } catch (e) {
+    pwShowMsg('err', "Can't reach the add-on.");
+  }
+}
+
+function pwBusy(on) {
+  document.getElementById('pwPrint').disabled = on;
+  document.getElementById('pwRotate').disabled = on;
+}
+
+async function printPassword() {
+  pwBusy(true);
+  pwShowMsg('', '');
+  try {
+    const r = await fetch('/wifi-password/print', { method: 'POST' });
+    const d = await r.json();
+    if (d.ok) pwShowMsg('ok', 'Printed.');
+    else pwShowMsg('err', 'Print failed: ' + d.error);
+  } catch (e) {
+    pwShowMsg('err', 'Print failed: ' + e);
+  }
+  pwBusy(false);
+}
+
+async function rotatePassword() {
+  if (!confirm('Set a new ' + pwSsid + ' password now?\\n\\nEveryone on ' + pwSsid + ' gets disconnected and has to enter the new one.')) return;
+  pwBusy(true);
+  pwShowMsg('', '');
+  try {
+    const r = await fetch('/wifi-password/rotate', { method: 'POST' });
+    const d = await r.json();
+    if (d.ok) { pwRender(d); pwShowMsg('ok', 'New password is live.'); }
+    else pwShowMsg('err', 'Could not change it: ' + d.error);
+  } catch (e) {
+    pwShowMsg('err', 'Could not change it: ' + e);
+  }
+  pwBusy(false);
+}
+
+loadPassword();
+setInterval(loadPassword, 60000);
 </script>
 </body>
 </html>`;

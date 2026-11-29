@@ -58,6 +58,22 @@ export function concat(...arrays: Uint8Array[]): Uint8Array {
   return result;
 }
 
+/** Break text into lines of at most `cols` characters, on word boundaries. */
+export function wrapWords(s: string, cols: number): string[] {
+  const lines: string[] = [];
+  let line = "";
+  for (const w of s.split(/\s+/).filter(Boolean)) {
+    if (!line) line = w;
+    else if (line.length + 1 + w.length <= cols) line += " " + w;
+    else {
+      lines.push(line);
+      line = w;
+    }
+  }
+  if (line) lines.push(line);
+  return lines;
+}
+
 export function divider(char = "-"): Uint8Array {
   return concat(CMD.fontB, text(char.repeat(COLS_B) + "\n"), CMD.fontA);
 }

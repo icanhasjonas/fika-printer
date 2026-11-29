@@ -38,6 +38,9 @@ graph LR
 
 ## Features
 
+- **Daily password WiFi** - a password SSID (at Fika: `🍪`, no login page) gets a new passphrase every morning at 05:00 from a list of legendary lines ("the cake is a lie", "hack the planet"...). The dashboard shows today's password and prints a card with a join QR. See `lib/daily-password.ts`
+- **VPN warning on voucher receipts** - a VPN hides the login page, so receipts say to disconnect it before connecting
+- **No-beep keeper** - the printer forgets its no-beep setting, so the add-on re-sends it when the printer reconnects and daily at 05:00 (`lib/beep-guard.ts`)
 - **Auto-expire at closing time** - voucher notes stamped with closing time metadata, reaper terminates guest sessions after hours
 - **RADIUS user management** - long-term WiFi accounts (monthly/yearly) with expiration, managed via web UI at `/users`
 - **Batch printing** - print multiple vouchers at once for events
@@ -129,6 +132,9 @@ Includes tools for:
 | `timezone` | IANA timezone, e.g. `Asia/Bangkok` |
 | `reaper_interval_minutes` | How often to check for expired vouchers (default: 5) |
 | `reaper_grace_minutes` | Grace period after closing before terminating (default: 5) |
+| `daily_password_ssid` | Password SSID to rotate daily, e.g. `🍪` (empty = off) |
+| `daily_password_time` | When the new password goes live, site-local (default: `05:00`) |
+| `printer_no_beep` | Re-send the no-beep settings on reconnect + daily 05:00 (default: on) |
 
 ### CF Worker Secrets
 
@@ -174,7 +180,10 @@ bunx wrangler deploy
 ```bash
 # Local dry-run (no printer, no UniFi)
 cd wifi-code-printer
-DRY_RUN=1 PORT=4100 SSID=MyNetwork bun run index.ts
+DRY_RUN=1 PORT=4198 SSID=MyNetwork DAILY_PASSWORD_SSID=🍪 bun run index.ts
+
+# Tests
+bun test
 
 # Tail worker logs
 cd worker && bunx wrangler tail --format pretty

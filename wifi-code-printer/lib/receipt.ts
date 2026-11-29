@@ -5,7 +5,7 @@
  * Logo is pre-converted to raster bitmap (see build-logo.ts).
  */
 
-import { CMD, COLS_B, concat, divider, feed, qrCode, rasterBitmap, text } from "./escpos";
+import { CMD, COLS_A, concat, divider, feed, qrCode, rasterBitmap, text, wrapWords } from "./escpos";
 
 export interface ReceiptData {
   ssid: string;
@@ -21,28 +21,95 @@ interface LogoBitmap {
   data: Uint8Array;
 }
 
-let cachedLogo: LogoBitmap | null = null;
+const bitmapCache = new Map<string, LogoBitmap | null>();
 
 /**
- * Load pre-converted logo bitmap from disk
+ * Load a pre-converted raster bitmap from assets/ (see build-logo.ts)
  */
-async function loadLogo(): Promise<LogoBitmap | null> {
-  if (cachedLogo) return cachedLogo;
+async function loadBitmap(name: "logo.bin" | "cookie.bin"): Promise<LogoBitmap | null> {
+  if (bitmapCache.has(name)) return bitmapCache.get(name)!;
 
+  let bitmap: LogoBitmap | null = null;
   try {
-    const file = Bun.file(new URL("../assets/logo.bin", import.meta.url).pathname);
-    if (!(await file.exists())) return null;
+    const file = Bun.file(new URL(`../assets/${name}`, import.meta.url).pathname);
+    if (await file.exists()) {
+      const buf = new Uint8Array(await file.arrayBuffer());
+      bitmap = { widthBytes: buf[0] | (buf[1] << 8), height: buf[2] | (buf[3] << 8), data: buf.slice(4) };
+    }
+  } catch {}
+  bitmapCache.set(name, bitmap);
+  return bitmap;
+}
 
-    const buf = new Uint8Array(await file.arrayBuffer());
-    const widthBytes = buf[0] | (buf[1] << 8);
-    const height = buf[2] | (buf[3] << 8);
-    const data = buf.slice(4);
+const loadLogo = () => loadBitmap("logo.bin");
 
-    cachedLogo = { widthBytes, height, data };
-    return cachedLogo;
-  } catch {
-    return null;
+/**
+ * Join-WiFi QR payload. Escapes the characters the format reserves (\ ; , : ").
+ * No password = open network (the portal SSID).
+ */
+export function wifiQrPayload(ssid: string, password?: string): string {
+  const esc = (s: string) => s.replace(/([\\;,:"])/g, "\\$1");
+  return password ? `WIFI:T:WPA;S:${esc(ssid)};P:${esc(password)};;` : `WIFI:T:nopass;S:${esc(ssid)};;`;
+}
+
+/** A VPN hides the portal's login page, so the code can't be entered. Voucher receipts only. */
+export const VPN_HEADING = "DISCONNECT ANY VPN BEFORE CONNECTING THE FIRST TIME";
+export const VPN_BODY = "You're free to enable your VPN again after you've entered the WiFi code.";
+
+function timestampNow(): string {
+  return new Date().toLocaleString("en-GB", {
+    timeZone: "Asia/Bangkok",
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  });
+}
+
+/** Logo (or text fallback) + "~ FREE WIFI ~", shared by both WiFi receipts. */
+async function wifiHeader(): Promise<Uint8Array[]> {
+  const logo = await loadLogo();
+  const parts: Uint8Array[] = [CMD.init, CMD.alignCenter, feed(2)];
+  if (logo) {
+    parts.push(rasterBitmap(logo.widthBytes, logo.height, logo.data), feed(1));
+  } else {
+    parts.push(CMD.fontA, CMD.boldOn, CMD.invertOn);
+    parts.push(text("  " + " ".repeat(14) + "F I K A" + " ".repeat(15) + "  \n"));
+    parts.push(text("  " + " ".repeat(10) + "COFFEE & COWORK" + " ".repeat(11) + "  \n"));
+    parts.push(CMD.invertOff, CMD.boldOff, feed(1));
   }
+  parts.push(CMD.fontA, CMD.boldOn, CMD.doubleH, text("~ FREE WIFI ~\n"), CMD.normalSize, CMD.boldOff, feed(1));
+  return parts;
+}
+
+function qrSection(payload: string): Uint8Array[] {
+  return [divider(), CMD.fontB, text("Scan to connect\n"), CMD.fontA, feed(1), CMD.alignCenter, qrCode(payload, 8, 0x31), feed(1)];
+}
+
+/** One-liner + timestamp + cut. */
+function wifiFooter(): Uint8Array[] {
+  return [CMD.fontB, text(randomOneLiner() + "\n"), CMD.fontA, feed(2), CMD.fontB, text(timestampNow() + "\n"), CMD.fontA, feed(3), CMD.cutPartial];
+}
+
+/** White-on-black block, every line padded to the same width so it reads as one box. */
+function vpnSection(): Uint8Array[] {
+  const lines = wrapWords(VPN_HEADING, COLS_A - 4);
+  const w = Math.max(...lines.map((l) => l.length)) + 2;
+  const boxed = lines.map((l) => {
+    const left = Math.floor((w - l.length) / 2);
+    return " ".repeat(left) + l + " ".repeat(w - l.length - left);
+  });
+  return [
+    divider(),
+    feed(1),
+    CMD.fontA, CMD.boldOn, CMD.invertOn,
+    text(boxed.join("\n") + "\n"),
+    CMD.invertOff, CMD.boldOff,
+    CMD.fontB, text(wrapWords(VPN_BODY, 60).join("\n") + "\n"), CMD.fontA,
+    feed(1),
+  ];
 }
 
 /**
@@ -99,50 +166,13 @@ function randomOneLiner(): string {
  * Build a complete WiFi voucher receipt
  */
 export async function buildReceipt(receipt: ReceiptData): Promise<Uint8Array> {
-  const wifiQR = `WIFI:T:nopass;S:${receipt.ssid};;`;
-  const logo = await loadLogo();
-  const now = new Date();
-  const timestamp = now.toLocaleString("en-GB", {
-    timeZone: "Asia/Bangkok",
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-  });
+  const parts: Uint8Array[] = await wifiHeader();
 
-  const parts: Uint8Array[] = [
-    CMD.init,
-    CMD.alignCenter,
-    feed(2),
-  ];
-
-  // === LOGO ===
-  if (logo) {
-    parts.push(rasterBitmap(logo.widthBytes, logo.height, logo.data));
-    parts.push(feed(1));
-  } else {
-    parts.push(CMD.fontA, CMD.boldOn, CMD.invertOn);
-    parts.push(text("  " + " ".repeat(14) + "F I K A" + " ".repeat(15) + "  \n"));
-    parts.push(text("  " + " ".repeat(10) + "COFFEE & COWORK" + " ".repeat(11) + "  \n"));
-    parts.push(CMD.invertOff, CMD.boldOff);
-    parts.push(feed(1));
-  }
-
-  // === FREE WIFI header ===
-  parts.push(CMD.fontA, CMD.boldOn, CMD.doubleH);
-  parts.push(text("~ FREE WIFI ~\n"));
-  parts.push(CMD.normalSize, CMD.boldOff);
-  parts.push(feed(1));
+  // === VPN warning, first: a VPN hides the login page ===
+  parts.push(...vpnSection());
 
   // === QR code section ===
-  parts.push(divider());
-  parts.push(CMD.fontB, text("Scan to connect\n"), CMD.fontA);
-  parts.push(feed(1));
-  parts.push(CMD.alignCenter);
-  parts.push(qrCode(wifiQR, 8, 0x31));
-  parts.push(feed(1));
+  parts.push(...qrSection(wifiQrPayload(receipt.ssid)));
 
   // === Network name ===
   parts.push(divider());
@@ -172,19 +202,48 @@ export async function buildReceipt(receipt: ReceiptData): Promise<Uint8Array> {
   parts.push(CMD.fontA);
   parts.push(feed(1));
 
-  // === One-liner ===
-  parts.push(CMD.fontB, text(randomOneLiner() + "\n"), CMD.fontA);
-  parts.push(feed(2));
+  parts.push(...wifiFooter());
+  return concat(...parts);
+}
 
-  // === Timestamp (small) ===
-  parts.push(CMD.fontB);
-  parts.push(text(timestamp + "\n"));
-  parts.push(CMD.fontA);
-  parts.push(feed(3));
+export interface PasswordCardData {
+  ssid: string;
+  password: string;
+  /** "Mon 05:00" - when this password stops working */
+  validUntil: string;
+  /** "05:00" - the daily change time */
+  changesAt: string;
+}
 
-  // === Cut ===
-  parts.push(CMD.cutPartial);
+/**
+ * Card for the password network (🍪): no portal, no code, just the password.
+ * The printer can't print emoji, so the network name is the cookie bitmap.
+ */
+export async function buildPasswordReceipt(card: PasswordCardData): Promise<Uint8Array> {
+  const parts: Uint8Array[] = await wifiHeader();
+  parts.push(CMD.fontB, text("No login page. Just the password.\n"), CMD.fontA, feed(1));
 
+  parts.push(...qrSection(wifiQrPayload(card.ssid, card.password)));
+
+  // === Network: the cookie ===
+  parts.push(divider(), feed(1));
+  parts.push(CMD.fontB, text("Network\n"), CMD.fontA, feed(1));
+  const cookie = await loadBitmap("cookie.bin");
+  if (cookie) parts.push(rasterBitmap(cookie.widthBytes, cookie.height, cookie.data));
+  parts.push(CMD.fontB, text(cookie ? "(the cookie emoji)\n" : "the cookie emoji\n"), CMD.fontA, feed(1));
+
+  // === Password: one line, never wrapped (a wrapped line hides where the spaces are) ===
+  parts.push(CMD.fontB, text("Password\n"), CMD.fontA, feed(1));
+  parts.push(CMD.boldOn, card.password.length <= COLS_A / 2 ? CMD.doubleWH : CMD.doubleH);
+  parts.push(text(card.password + "\n"));
+  parts.push(CMD.normalSize, CMD.boldOff);
+  parts.push(CMD.fontB, text("all lowercase, with the spaces\n"), CMD.fontA, feed(1));
+
+  // === Validity ===
+  parts.push(divider());
+  parts.push(CMD.fontB, text(`Works until ${card.validUntil}. New password every day at ${card.changesAt}.\n`), CMD.fontA, feed(1));
+
+  parts.push(...wifiFooter());
   return concat(...parts);
 }
 
@@ -200,12 +259,7 @@ export interface MessageData {
 
 export async function buildMessageReceipt(msg: MessageData): Promise<Uint8Array> {
   const logo = msg.includeLogo ? await loadLogo() : null;
-  const now = new Date();
-  const timestamp = now.toLocaleString("en-GB", {
-    timeZone: "Asia/Bangkok",
-    day: "2-digit", month: "short", year: "numeric",
-    hour: "2-digit", minute: "2-digit", hour12: false,
-  });
+  const timestamp = timestampNow();
 
   const parts: Uint8Array[] = [
     CMD.init,

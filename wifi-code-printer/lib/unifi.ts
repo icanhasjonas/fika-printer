@@ -34,11 +34,11 @@ export interface Voucher {
   status?: string;
 }
 
-// Classic API (for guest mgmt, RADIUS, etc.)
-async function unifiRequest(config: UnifiConfig, path: string, body?: unknown): Promise<unknown> {
+// Classic API (for guest mgmt, RADIUS, WLAN config, etc.)
+async function unifiRequest(config: UnifiConfig, path: string, body?: unknown, method?: "PUT"): Promise<unknown> {
   const url = `${config.host}/proxy/network/api/s/${config.site}${path}`;
   const res = await fetch(url, {
-    method: body ? "POST" : "GET",
+    method: method ?? (body ? "POST" : "GET"),
     headers: {
       "X-API-KEY": config.apiKey,
       "Content-Type": "application/json",
@@ -178,6 +178,29 @@ export async function unauthorizeGuest(config: UnifiConfig, mac: string): Promis
     cmd: "unauthorize-guest",
     mac,
   });
+}
+
+// ============================================================
+// WLAN (SSID) passphrase - for the daily password rotation
+// ============================================================
+
+export interface Wlan {
+  id: string;
+  name: string;
+  passphrase: string;
+}
+
+/** Find an SSID by its name (e.g. "🍪"). Throws if it does not exist. */
+export async function getWlanByName(config: UnifiConfig, name: string): Promise<Wlan> {
+  const data = (await unifiRequest(config, "/rest/wlanconf")) as { _id: string; name: string; x_passphrase?: string }[];
+  const w = data.find((d) => d.name === name);
+  if (!w) throw new Error(`SSID "${name}" not found on the controller`);
+  return { id: w._id, name: w.name, passphrase: w.x_passphrase ?? "" };
+}
+
+/** Set an SSID's WPA passphrase. A partial PUT is enough on rest/wlanconf. */
+export async function setWlanPassphrase(config: UnifiConfig, id: string, passphrase: string): Promise<void> {
+  await unifiRequest(config, `/rest/wlanconf/${id}`, { x_passphrase: passphrase }, "PUT");
 }
 
 // ============================================================

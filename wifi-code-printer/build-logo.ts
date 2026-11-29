@@ -7,14 +7,15 @@
  *
  * Header: [widthBytes_LE16] [height_LE16] [raster_data...]
  *
- * Run: bun build-logo.ts [input.png] [width]
+ * Run: bun build-logo.ts [input.png] [width] [output.bin]
+ *   The 🍪 network icon: bun build-logo.ts assets/cookie.png 144 assets/cookie.bin
  */
 
 import { existsSync, mkdirSync } from "fs";
 
 const inputPath = process.argv[2] ?? "assets/fika-logo.png";
 const targetWidth = Number(process.argv[3] ?? 384);
-const outputPath = "assets/logo.bin";
+const outputPath = process.argv[4] ?? "assets/logo.bin";
 
 if (!existsSync(inputPath)) {
   console.log(`No logo at ${inputPath}, skipping.`);
