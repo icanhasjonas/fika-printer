@@ -558,15 +558,25 @@ function pwRender(d) {
   else pwShowMsg('', '');
 }
 
+// On any failure the card keeps showing the last password it rendered, with a warning.
 async function loadPassword() {
   if (!document.getElementById('pwCard')) return;
   try {
     const r = await fetch('/wifi-password');
-    pwRender(await r.json());
+    const d = await r.json();
+    if (!r.ok || !d.password) throw new Error(d.error || 'HTTP ' + r.status);
+    pwRender(d);
   } catch (e) {
-    pwShowMsg('err', "Can't reach the add-on.");
+    const shown = document.getElementById('pwValue').textContent;
+    pwShowMsg('err', shown && shown !== 'unknown' && shown !== '...'
+      ? "Can't refresh the password right now. Showing the last one this page saw."
+      : "Can't reach the add-on.");
   }
 }
+
+// A phone or tablet pauses timers while the screen is off; refresh the moment the page is visible
+// again, so 05:00's new password shows up at once instead of up to a minute later.
+document.addEventListener('visibilitychange', () => { if (!document.hidden) loadPassword(); });
 
 function pwBusy(on) {
   document.getElementById('pwPrint').disabled = on;

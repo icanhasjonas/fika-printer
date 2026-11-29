@@ -603,7 +603,7 @@ if (!DRY_RUN && config.printerKeepaliveSeconds > 0) {
 
 console.log(`
 ┏━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓
-┃  WiFi Code Printer v0.7.1                      ┃
+┃  WiFi Code Printer v0.7.2                      ┃
 ┃  http://localhost:${String(server.port).padEnd(5)}                      ┃
 ┃  ${DRY_RUN ? "** DRY RUN MODE - no printer/UniFi **  " : `Closing: ${config.closingTime} (${config.timezone})       `}┃
 ┃  GET  /       - Web UI (generate codes!)       ┃
