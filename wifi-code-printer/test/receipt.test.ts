@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { buildPasswordReceipt, buildReceipt, VPN_BODY, VPN_HEADING, wifiQrPayload } from "../lib/receipt";
+import { buildPasswordReceipt, buildReceipt, wifiQrPayload } from "../lib/receipt";
 import { wrapWords } from "../lib/escpos";
 
 const decode = (b: Uint8Array) => new TextDecoder().decode(b);
@@ -26,23 +26,27 @@ describe("wrapWords", () => {
 });
 
 describe("voucher receipt", () => {
-  test("VPN note sits directly under the code, plain (not inverted), before the duration", async () => {
-    const out = decode(await buildReceipt({ ssid: "Fika", code: "12345-67890", durationMinutes: 120, devices: 1, validUntil: "19:00" }));
+  const base = { ssid: "Fika", code: "12345-67890", durationMinutes: 120, devices: 1, validUntil: "19:00" };
+
+  test("the network notice prints directly under the code, before the duration", async () => {
+    const out = decode(await buildReceipt({ ...base, notice: "--\n# DISCONNECT VPN BEFORE CONNECTING\nFine after the code." }));
     const code = out.indexOf("12345-67890");
-    const note = out.indexOf(VPN_HEADING);
-    const body = out.indexOf(VPN_BODY);
+    const head = out.indexOf("DISCONNECT VPN");
+    const body = out.indexOf("Fine after the code.");
     const duration = out.indexOf("2 hours - 1 device");
     expect(code).toBeGreaterThan(out.indexOf("Scan to connect"));
-    expect(code).toBeLessThan(note);
-    expect(note).toBeLessThan(body);
+    expect(code).toBeLessThan(head);
+    expect(head).toBeLessThan(body);
     expect(body).toBeLessThan(duration);
-    expect(out.slice(code, duration)).not.toContain("\x1dB\x01"); // GS B 1 = white-on-black
     expect(out).toContain("WIFI:T:nopass;S:Fika;;");
   });
 
-  test("both note lines fit one font-B line (64 cols), no wrapping", () => {
-    expect(VPN_HEADING.length).toBeLessThanOrEqual(64);
-    expect(VPN_BODY.length).toBeLessThanOrEqual(64);
+  test("no notice set = no notice text between the code and the duration", async () => {
+    for (const notice of [undefined, "", "   \n  "]) {
+      const out = decode(await buildReceipt({ ...base, notice }));
+      const between = out.slice(out.indexOf("12345-67890") + 11, out.indexOf("2 hours - 1 device"));
+      expect(between).not.toMatch(/[A-Za-z]{2,}/);
+    }
   });
 });
 
@@ -55,8 +59,7 @@ describe("password card", () => {
     expect(out).toContain("never gonna give you up\n");
     expect(out).toContain("Works until Mon 05:00. New password every day at 05:00.");
     expect(out).toContain("(the cookie emoji)"); // the cookie bitmap is in assets/
-    expect(out).not.toContain("VPN");
-    expect(out).not.toContain(VPN_BODY);
+    expect(out).not.toContain("VPN"); // the network notice is for voucher receipts only
   });
 
   test("a long password drops to double height so it still fits one line", async () => {

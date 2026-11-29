@@ -18,6 +18,7 @@ import { startPrinterKeepalive } from "./lib/keepalive";
 import { renderDiagPage } from "./lib/diag";
 import { sendPrinterCommand, NO_BEEP_COMMAND } from "./lib/printer-commands";
 import { BeepGuard } from "./lib/beep-guard";
+import { liveOption, NOTICE_OPTION } from "./lib/notice";
 import { renderMessagePage } from "./lib/message-page";
 import { renderUsersPage } from "./lib/users-page";
 import { listManagedUsers, addManagedUser, removeManagedUser, renewManagedUser, getExpiredUsers } from "./lib/user-store";
@@ -94,6 +95,9 @@ function loadConfig() {
 
 const config = loadConfig();
 const seenReceipts = new Set<string>();
+
+/** Optional note under the code on voucher receipts. Read live, so an option change needs no restart. */
+const currentNotice = () => liveOption(NOTICE_OPTION, "WIFI_CODE_NETWORK_NOTICE");
 
 /**
  * Core: generate voucher + print receipt
@@ -180,6 +184,7 @@ async function handlePrintJob(opts?: {
       durationMinutes,
       devices,
       validUntil,
+      notice: await currentNotice(),
     });
 
     const { method } = await print(config.printer, receiptData);
@@ -352,6 +357,33 @@ const server = Bun.serve({
     // GET /health - liveness
     if (url.pathname === "/health") {
       return json({ ok: true, uptime: process.uptime() });
+    }
+
+    // GET /wifi-notice - the live wifi_code_network_notice text (empty = not printed)
+    if (url.pathname === "/wifi-notice" && method === "GET") {
+      return json({ option: NOTICE_OPTION, notice: await currentNotice() });
+    }
+
+    // POST /wifi-notice/preview - print a SAMPLE voucher receipt with the live notice. No voucher is created.
+    if (url.pathname === "/wifi-notice/preview" && method === "POST") {
+      try {
+        const data = await buildReceipt({
+          ssid: config.ssid,
+          code: "SAMPLE-ONLY",
+          durationMinutes: 30,
+          devices: 1,
+          validUntil: config.closingTime,
+          notice: await currentNotice(),
+        });
+        if (DRY_RUN) {
+          console.log(`[dry-run] NOTICE PREVIEW (${data.length} bytes, not printed)`);
+          return json({ ok: true, method: "dry-run" });
+        }
+        const { method: printMethod } = await print(config.printer, data);
+        return json({ ok: true, method: printMethod });
+      } catch (err) {
+        return json({ ok: false, error: String(err) }, 500);
+      }
     }
 
     // /wifi-password - today's password on the password SSID (🍪)
@@ -571,7 +603,7 @@ if (!DRY_RUN && config.printerKeepaliveSeconds > 0) {
 
 console.log(`
 ┏━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓
-┃  WiFi Code Printer v0.6.2                      ┃
+┃  WiFi Code Printer v0.7.0                      ┃
 ┃  http://localhost:${String(server.port).padEnd(5)}                      ┃
 ┃  ${DRY_RUN ? "** DRY RUN MODE - no printer/UniFi **  " : `Closing: ${config.closingTime} (${config.timezone})       `}┃
 ┃  GET  /       - Web UI (generate codes!)       ┃

@@ -5,7 +5,8 @@
  * Logo is pre-converted to raster bitmap (see build-logo.ts).
  */
 
-import { CMD, COLS_A, COLS_B, concat, divider, feed, qrCode, rasterBitmap, text, wrapWords } from "./escpos";
+import { CMD, COLS_A, concat, divider, feed, qrCode, rasterBitmap, text } from "./escpos";
+import { renderNotice } from "./notice";
 
 export interface ReceiptData {
   ssid: string;
@@ -13,6 +14,7 @@ export interface ReceiptData {
   durationMinutes: number;
   devices: number;
   validUntil?: string;  // "19:00" - if set, shows "Valid until 19:00" instead of duration
+  notice?: string;      // markdown-ish note under the code (lib/notice.ts); empty = none
 }
 
 interface LogoBitmap {
@@ -52,13 +54,6 @@ export function wifiQrPayload(ssid: string, password?: string): string {
   return password ? `WIFI:T:WPA;S:${esc(ssid)};P:${esc(password)};;` : `WIFI:T:nopass;S:${esc(ssid)};;`;
 }
 
-/**
- * A VPN hides the portal's login page, so the code can't be entered. Voucher receipts only,
- * printed as a plain note right under the code. Each line fits one font-B line (64 cols).
- */
-export const VPN_HEADING = "Disconnect any VPN before connecting the first time.";
-export const VPN_BODY = "Fine to turn your VPN back on after you've entered the code.";
-
 function timestampNow(): string {
   return new Date().toLocaleString("en-GB", {
     timeZone: "Asia/Bangkok",
@@ -96,17 +91,6 @@ function wifiFooter(): Uint8Array[] {
   return [CMD.fontB, text(randomOneLiner() + "\n"), CMD.fontA, feed(2), CMD.fontB, text(timestampNow() + "\n"), CMD.fontA, feed(3), CMD.cutPartial];
 }
 
-/** Small note under the voucher code: bold first line, blank line, plain second line. */
-function vpnNote(): Uint8Array[] {
-  return [
-    CMD.fontB,
-    CMD.boldOn, text(wrapWords(VPN_HEADING, COLS_B).join("\n") + "\n"), CMD.boldOff,
-    text("\n"),
-    text(wrapWords(VPN_BODY, COLS_B).join("\n") + "\n"),
-    CMD.fontA,
-    feed(1),
-  ];
-}
 
 /**
  * Format duration in human-friendly units
@@ -184,8 +168,8 @@ export async function buildReceipt(receipt: ReceiptData): Promise<Uint8Array> {
   parts.push(CMD.normalSize, CMD.boldOff);
   parts.push(feed(1));
 
-  // === VPN note, right under the code: a VPN hides the login page ===
-  parts.push(...vpnNote());
+  // === Network notice (option wifi_code_network_notice), right under the code ===
+  parts.push(...renderNotice(receipt.notice));
 
   // === Duration + validity ===
   parts.push(divider());

@@ -1,5 +1,5 @@
 name: "WiFi Code Printer"
-version: "0.6.2"
+version: "0.7.0"
 slug: wifi-code-printer
 description: "Generate WiFi vouchers and print receipts for FIKA Bakery"
 url: "https://brain.frst.dev/projects/wifi-code-printer/"
@@ -13,6 +13,8 @@ ports_description:
 webui: "http://[HOST]:[PORT:3000]/"
 init: false
 startup: application
+# Read our own options live (wifi_code_network_notice applies without a restart)
+hassio_api: true
 options:
   unifi_host: "https://192.168.1.1"
   unifi_api_key: ""
@@ -36,6 +38,7 @@ options:
   daily_password_ssid: ""
   daily_password_time: "05:00"
   printer_no_beep: true
+  wifi_code_network_notice: ""
   log_level: "info"
 schema:
   unifi_host: url
@@ -60,4 +63,5 @@ schema:
   daily_password_ssid: str?
   daily_password_time: match(^([01][0-9]|2[0-3]):[0-5][0-9]$)?
   printer_no_beep: bool?
+  wifi_code_network_notice: str?
   log_level: list(debug|info|warn|error)

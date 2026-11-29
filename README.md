@@ -39,7 +39,7 @@ graph LR
 ## Features
 
 - **Daily password WiFi** - a password SSID (at Fika: `🍪`, no login page) gets a new passphrase every morning at 05:00 from a list of legendary lines ("the cake is a lie", "hack the planet"...). The dashboard shows today's password and prints a card with a join QR. See `lib/daily-password.ts`
-- **VPN note on voucher receipts** - a VPN hides the login page, so a small note right under the code says to disconnect it before connecting
+- **Network notice on voucher receipts** - optional markdown-ish text under the code (`wifi_code_network_notice`), changeable without a redeploy. At Fika: "disconnect your VPN", because a VPN hides the login page
 - **No-beep keeper** - the printer forgets its no-beep setting, so the add-on re-sends it when the printer reconnects and daily at 05:00 (`lib/beep-guard.ts`)
 - **Auto-expire at closing time** - voucher notes stamped with closing time metadata, reaper terminates guest sessions after hours
 - **RADIUS user management** - long-term WiFi accounts (monthly/yearly) with expiration, managed via web UI at `/users`
@@ -141,6 +141,7 @@ Includes tools for:
 | `daily_password_ssid` | Password SSID to rotate daily, e.g. `🍪` (empty = off) |
 | `daily_password_time` | When the new password goes live, site-local (default: `05:00`) |
 | `printer_no_beep` | Re-send the no-beep settings on reconnect + daily 05:00 (default: on) |
+| `wifi_code_network_notice` | Optional note printed under the code on voucher receipts. Markdown-ish, one style per line: `# large`, `## tall`, `**bold**`, `_underlined_` (no italic on the printer), `> small`, `--` divider, blank line. ASCII only. Read live at print time: no restart. `GET /wifi-notice` shows it, `POST /wifi-notice/preview` prints a SAMPLE receipt (no voucher). See `lib/notice.ts` |
 
 ### CF Worker Secrets
 
