@@ -272,6 +272,8 @@ Results go here, one line per test, with the date.
 - 2026-11-29 T4 (next, Jonas asked to fully disable the beeper): send `1F 1B 1F BF 00`, power-cycle, self-test. Expect `Beeper: No`, `Cutter: Yes`, `48/64`, `72mm`. If any of the last three changed, the SW-n = bit n-1 mapping is wrong: fix with a corrected `BF` over TCP (all of these stay reachable over the network).
   - **Result: no effect.** Sent `BF 00` alone over TCP, Jonas power-cycled, self-test: **`Beeper: Yes`**, and nothing else changed either (Cutter Yes, 48/64, 72mm, Chinese Yes, density 5). So firmware 7.037PR1C ignores `BF` over TCP (or wants another form). The XP-Q80K result (PR #115) does not carry over.
   - Also from this page: **`Cutter idle Alarm: No` survived the power cycle.** The T3 fix is persistent.
+- 2026-11-29 O1: Epson `GS ( E` on one socket, 800 ms between parts: enter `1D 28 45 03 00 01 49 4E`, buzzer (a=119) off `1D 28 45 04 00 05 77 00 00`, exit `1D 28 45 04 00 02 4F 55 54`. **No reply to "enter"** (an Epson answers it), so likely unsupported. Self-test printed after: **`Cutter: Yes`, `Beeper: Yes`. No effect.**
+- **Master beeper: still on after T4 (`BF 00`) and O1 (`GS ( E` a=119).** Left: hidden DIP block (the self-test prints a DIP-8 legend, so 8 switches may exist somewhere), the Windows Xprinter tool over USB (DIP dialog), or the buzzer itself. The take-paper alarm, the actual complaint, is off and persistent.
 
 #### Disabling the Buzzer (persistent EEPROM)
 
