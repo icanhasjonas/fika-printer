@@ -8,6 +8,10 @@
  *   - once a day at DAILY_AT, when the café is closed, as a backstop.
  * The printer beeps once when it accepts the command, so the timer never fires during service.
  * At most one send per MIN_GAP_MS, so a flapping printer can't wear out its settings EEPROM.
+ *
+ * OFF BY DEFAULT since 0.7.3 (option `printer_no_beep`, Jonas 2026-12-01): the printer beeps for
+ * every setting it saves, so each re-send (4 settings) beeped in the café on every reconnect and
+ * add-on restart. Kept so it can be switched back on; the commands still go out by hand from /diag.
  */
 
 import { isDailySlotDue } from "./hours";

@@ -87,8 +87,10 @@ function loadConfig() {
     // Password SSID that gets a new passphrase every day ("" = off). At Fika: 🍪.
     dailyPasswordSsid: get("daily_password_ssid", "DAILY_PASSWORD_SSID"),
     dailyPasswordTime: get("daily_password_time", "DAILY_PASSWORD_TIME") || "05:00",
-    // Re-send the printer's no-beep settings (on reconnect + daily 05:00). Default on.
-    printerNoBeep: String(get("printer_no_beep", "PRINTER_NO_BEEP")) !== "false",
+    // Auto re-send the printer's no-beep settings (on reconnect + daily 05:00). Default OFF since
+    // 0.7.3: the printer beeps on every setting it saves, so each re-send beeped in the café
+    // (Jonas, 2026-12-01). On only when the option is explicitly true; /diag still sends by hand.
+    printerNoBeep: String(get("printer_no_beep", "PRINTER_NO_BEEP")) === "true",
     port: getNum("", "PORT", 3000),
   };
 }
@@ -586,7 +588,7 @@ if (!DRY_RUN && config.unifi.host && config.unifi.apiKey) {
   console.log("[reaper] Disabled (dry-run or no UniFi config)");
 }
 
-// --- Printer no-beep (it forgets the setting; see lib/beep-guard.ts) ---
+// --- Printer no-beep auto re-send (off by default since 0.7.3: every re-send beeps; see lib/beep-guard.ts) ---
 
 const beepGuard: BeepGuard | null =
   !DRY_RUN && config.printerNoBeep
@@ -603,7 +605,7 @@ if (!DRY_RUN && config.printerKeepaliveSeconds > 0) {
 
 console.log(`
 ┏━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓
-┃  WiFi Code Printer v0.7.2                      ┃
+┃  WiFi Code Printer v0.7.3                      ┃
 ┃  http://localhost:${String(server.port).padEnd(5)}                      ┃
 ┃  ${DRY_RUN ? "** DRY RUN MODE - no printer/UniFi **  " : `Closing: ${config.closingTime} (${config.timezone})       `}┃
 ┃  GET  /       - Web UI (generate codes!)       ┃

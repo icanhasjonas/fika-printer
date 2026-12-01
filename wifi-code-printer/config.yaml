@@ -1,5 +1,5 @@
 name: "WiFi Code Printer"
-version: "0.7.2"
+version: "0.7.3"
 slug: wifi-code-printer
 description: "Generate WiFi vouchers and print receipts for FIKA Bakery"
 url: "https://brain.frst.dev/projects/wifi-code-printer/"
@@ -37,7 +37,7 @@ options:
   printer_keepalive_seconds: 30
   daily_password_ssid: ""
   daily_password_time: "05:00"
-  printer_no_beep: true
+  printer_no_beep: false
   wifi_code_network_notice: ""
   log_level: "info"
 schema:

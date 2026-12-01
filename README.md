@@ -40,7 +40,7 @@ graph LR
 
 - **Daily password WiFi** - a password SSID (at Fika: `🍪`, no login page) gets a new passphrase every morning at 05:00 from a list of legendary lines ("the cake is a lie", "hack the planet"...). The dashboard shows today's password and prints a card with a join QR. See `lib/daily-password.ts`
 - **Network notice on voucher receipts** - optional markdown-ish text under the code (`wifi_code_network_notice`), changeable without a redeploy. At Fika: "disconnect your VPN", because a VPN hides the login page
-- **No-beep keeper** - the printer forgets its no-beep setting, so the add-on re-sends it when the printer reconnects and daily at 05:00 (`lib/beep-guard.ts`)
+- **No-beep keeper (off by default)** - can re-send the no-beep settings when the printer reconnects and daily at 05:00 (`lib/beep-guard.ts`). Off since 0.7.3: the printer beeps once for every setting it saves, so each automatic re-send beeped in the café. Send them by hand from `/diag` instead
 - **Auto-expire at closing time** - voucher notes stamped with closing time metadata, reaper terminates guest sessions after hours
 - **RADIUS user management** - long-term WiFi accounts (monthly/yearly) with expiration, managed via web UI at `/users`
 - **Batch printing** - print multiple vouchers at once for events
@@ -140,7 +140,7 @@ Includes tools for:
 | `reaper_grace_minutes` | Grace period after closing before terminating (default: 5) |
 | `daily_password_ssid` | Password SSID to rotate daily, e.g. `🍪` (empty = off) |
 | `daily_password_time` | When the new password goes live, site-local (default: `05:00`) |
-| `printer_no_beep` | Re-send the no-beep settings on reconnect + daily 05:00 (default: on) |
+| `printer_no_beep` | Auto re-send the no-beep settings on reconnect + daily 05:00. Every re-send beeps (default: off) |
 | `wifi_code_network_notice` | Optional note printed under the code on voucher receipts. Markdown-ish, one style per line: `# large`, `## tall`, `**bold**`, `_underlined_` (no italic on the printer), `> small`, `--` divider, blank line. ASCII only. Read live at print time: no restart. `GET /wifi-notice` shows it, `POST /wifi-notice/preview` prints a SAMPLE receipt (no voucher). See `lib/notice.ts` |
 
 ### CF Worker Secrets
